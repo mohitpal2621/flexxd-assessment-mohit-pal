@@ -10,29 +10,32 @@ export function createApp({ store = createStore(), clock = () => new Date(), log
   app.use(express.json());
 
   // One JSON line per booking event, with where the request came from. This is
-  // the trail to follow when a venue or a member disputes a visit.
-  function audit(req, event, fields) {
+  // the trail to follow when a venue or a member disputes a visit. `now` is the
+  // same timestamp the booking records, so log lines and bookings match exactly.
+  function audit(req, now, event, fields) {
     logger.info(
-      JSON.stringify({ at: clock().toISOString(), event, ...fields, ip: req.ip, userAgent: req.get('user-agent') ?? null }),
+      JSON.stringify({ at: now.toISOString(), event, ...fields, ip: req.ip, userAgent: req.get('user-agent') ?? null }),
     );
   }
 
   app.post('/bookings', (req, res) => {
     const userId = requireString(req.body, 'userId');
     const venueId = requireString(req.body, 'venueId');
-    const booking = createBooking(store, { userId, venueId }, clock());
-    audit(req, 'booking.created', { bookingId: booking.id, userId, venueId });
+    const now = clock();
+    const booking = createBooking(store, { userId, venueId }, now);
+    audit(req, now, 'booking.created', { bookingId: booking.id, userId, venueId });
     res.status(201).json(booking);
   });
 
   app.post('/bookings/redeem', (req, res) => {
     const code = requireString(req.body, 'code');
+    const now = clock();
     try {
-      const booking = redeemBooking(store, code, clock());
-      audit(req, 'booking.redeemed', { bookingId: booking.id, code: booking.code, venueId: booking.venueId });
+      const booking = redeemBooking(store, code, now);
+      audit(req, now, 'booking.redeemed', { bookingId: booking.id, code: booking.code, venueId: booking.venueId });
       res.json(booking);
     } catch (err) {
-      if (err instanceof ApiError) audit(req, 'booking.redeem_rejected', { code, reason: err.code });
+      if (err instanceof ApiError) audit(req, now, 'booking.redeem_rejected', { code, reason: err.code });
       throw err;
     }
   });
