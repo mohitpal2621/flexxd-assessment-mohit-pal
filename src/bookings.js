@@ -6,7 +6,7 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 8;
 export const CODE_TTL_MS = 10 * 60 * 1000;
 
-export function createBooking(store, { userId, venueId }, now) {
+export function createBooking(store, { userId, venueId }, now, { codeTtlMs = CODE_TTL_MS } = {}) {
   expireStaleBookings(store, now);
   const user = findUser(store, userId);
   const venue = store.venues.get(venueId);
@@ -28,7 +28,7 @@ export function createBooking(store, { userId, venueId }, now) {
     status: 'booked',
     pricePerVisitCents: venue.pricePerVisitCents,
     createdAt: now.toISOString(),
-    expiresAt: new Date(now.getTime() + CODE_TTL_MS).toISOString(),
+    expiresAt: new Date(now.getTime() + codeTtlMs).toISOString(),
     redeemedAt: null,
   };
   // The checks above and these writes run in one synchronous block, so two
@@ -68,6 +68,19 @@ export function getUserWithBookings(store, userId, now) {
     .filter((booking) => booking.userId === user.id)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return { ...user, bookings };
+}
+
+export function listUsers(store, now) {
+  expireStaleBookings(store, now);
+  return [...store.users.values()];
+}
+
+export function listVenues(store, now) {
+  expireStaleBookings(store, now);
+  return [...store.venues.values()].map((venue) => {
+    const bookedToday = countBookingsOnDay(store, venue.id, now);
+    return { ...venue, bookedToday, spotsLeftToday: Math.max(venue.dailyCapacity - bookedToday, 0) };
+  });
 }
 
 // A code nobody redeemed within 10 minutes means nobody visited, so the booking

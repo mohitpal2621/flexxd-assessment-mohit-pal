@@ -1,11 +1,19 @@
 import express from 'express';
-import { createBooking, getUserWithBookings, redeemBooking } from './bookings.js';
+import { fileURLToPath } from 'node:url';
+import { CODE_TTL_MS, createBooking, getUserWithBookings, listUsers, listVenues, redeemBooking } from './bookings.js';
 import { ApiError } from './errors.js';
 import { createStore } from './store.js';
 
+const PUBLIC_DIR = fileURLToPath(new URL('../public', import.meta.url));
+
 // `clock` and `logger` are injectable so tests can move time forward and keep
-// their output quiet.
-export function createApp({ store = createStore(), clock = () => new Date(), logger = console } = {}) {
+// their output quiet. `codeTtlMs` lets a demo show expiry without a 10 minute wait.
+export function createApp({
+  store = createStore(),
+  clock = () => new Date(),
+  logger = console,
+  codeTtlMs = CODE_TTL_MS,
+} = {}) {
   const app = express();
   app.use(express.json());
 
@@ -22,7 +30,7 @@ export function createApp({ store = createStore(), clock = () => new Date(), log
     const userId = requireString(req.body, 'userId');
     const venueId = requireString(req.body, 'venueId');
     const now = clock();
-    const booking = createBooking(store, { userId, venueId }, now);
+    const booking = createBooking(store, { userId, venueId }, now, { codeTtlMs });
     audit(req, now, 'booking.created', { bookingId: booking.id, userId, venueId });
     res.status(201).json(booking);
   });
@@ -43,6 +51,17 @@ export function createApp({ store = createStore(), clock = () => new Date(), log
   app.get('/users/:id', (req, res) => {
     res.json(getUserWithBookings(store, req.params.id, clock()));
   });
+
+  // Read-only lists for the demo page in public/.
+  app.get('/users', (req, res) => {
+    res.json(listUsers(store, clock()));
+  });
+
+  app.get('/venues', (req, res) => {
+    res.json(listVenues(store, clock()));
+  });
+
+  app.use(express.static(PUBLIC_DIR));
 
   app.use((req, res) => {
     sendError(res, 404, 'ROUTE_NOT_FOUND', `${req.method} ${req.path} does not exist.`);

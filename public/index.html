@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pay-per-visit booking demo</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Big+Shoulders+Display:wght@700;800;900&display=swap"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <h1>Pay-per-visit booking</h1>
+      <p>
+        A member spends one credit to book a visit and gets a code. The front desk redeems the code when they walk in.
+        Codes last 10 minutes.
+      </p>
+    </header>
+
+    <main class="counter">
+      <section class="member" aria-labelledby="member-heading">
+        <div class="member-head">
+          <h2 id="member-heading" class="section-title">Member</h2>
+          <div class="picker">
+            <label for="member-select">Viewing as</label>
+            <select id="member-select"></select>
+          </div>
+        </div>
+
+        <p id="credits" class="credits">
+          <span id="credit-count" class="credits-count">–</span>
+          <span id="credit-label">visit credits</span>
+        </p>
+
+        <div id="pass" class="pass is-empty">
+          <p class="pass-empty-text">Loading…</p>
+        </div>
+
+        <h3 class="subhead">Book a visit</h3>
+        <ul id="venue-list" class="venues"></ul>
+        <p id="member-message" class="message" role="status" aria-live="polite"></p>
+
+        <h3 class="subhead">Visits</h3>
+        <ol id="visit-list" class="visits"></ol>
+      </section>
+
+      <section class="desk" aria-labelledby="desk-heading">
+        <h2 id="desk-heading" class="section-title">Front desk</h2>
+        <p class="section-lede">Type the code the member shows you.</p>
+
+        <form id="redeem-form" class="redeem" autocomplete="off">
+          <label for="code-input">Redemption code</label>
+          <input
+            id="code-input"
+            class="code-input"
+            name="code"
+            maxlength="12"
+            spellcheck="false"
+            autocapitalize="characters"
+            required
+          />
+          <button class="button button-large" type="submit">Redeem code</button>
+        </form>
+
+        <div id="desk-result" class="desk-result" role="status" aria-live="polite">
+          <p>Waiting for a code.</p>
+        </div>
+      </section>
+
+      <section class="api-log" aria-labelledby="log-heading">
+        <h2 id="log-heading" class="section-title">API calls</h2>
+        <p class="section-lede">Every request this page sends, newest first, with the status and JSON the server returned.</p>
+        <p id="log-empty" class="log-empty">Nothing sent yet.</p>
+        <ol id="log-list" class="log"></ol>
+      </section>
+    </main>
+  </body>
+</html>

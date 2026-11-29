@@ -217,3 +217,16 @@ describe('GET /users/:id', () => {
     assert.equal(body.error.code, 'USER_NOT_FOUND');
   });
 });
+
+describe('GET /venues', () => {
+  test("reports each venue's spots left today", async (t) => {
+    const api = await startApp(t);
+    await api.post('/bookings', { userId: 'u1', venueId: 'v1' });
+
+    const { status, body } = await api.get('/venues');
+
+    assert.equal(status, 200);
+    assert.equal(body[0].bookedToday, 1);
+    assert.equal(body[0].spotsLeftToday, 0);
+  });
+});
