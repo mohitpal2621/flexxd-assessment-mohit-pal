@@ -1,0 +1,20 @@
+{
+  "name": "flexxd-assessment-mohit-pal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pay-per-visit booking service for a fitness app: book a visit with a credit, redeem it at the venue.",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test",
+    "demo": "node scripts/demo.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  }
+}
