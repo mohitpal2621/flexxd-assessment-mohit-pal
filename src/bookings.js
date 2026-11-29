@@ -4,8 +4,10 @@ import { ApiError } from './errors.js';
 // No 0/O or 1/I, so a code can be read out or typed at a front desk without mix-ups.
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 8;
+export const CODE_TTL_MS = 10 * 60 * 1000;
 
 export function createBooking(store, { userId, venueId }, now) {
+  expireStaleBookings(store, now);
   const user = findUser(store, userId);
   const venue = store.venues.get(venueId);
   if (!venue) {
@@ -26,6 +28,7 @@ export function createBooking(store, { userId, venueId }, now) {
     status: 'booked',
     pricePerVisitCents: venue.pricePerVisitCents,
     createdAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + CODE_TTL_MS).toISOString(),
     redeemedAt: null,
   };
   // The checks above and these writes run in one synchronous block, so two
@@ -37,6 +40,7 @@ export function createBooking(store, { userId, venueId }, now) {
 }
 
 export function redeemBooking(store, rawCode, now) {
+  expireStaleBookings(store, now);
   const code = normalizeCode(rawCode);
   const booking = store.bookings.get(store.bookingIdByCode.get(code));
   if (!booking) {
@@ -47,17 +51,36 @@ export function redeemBooking(store, rawCode, now) {
       redeemedAt: booking.redeemedAt,
     });
   }
+  if (booking.status === 'expired') {
+    throw new ApiError(410, 'CODE_EXPIRED', `This code expired at ${booking.expiresAt}.`, {
+      expiresAt: booking.expiresAt,
+    });
+  }
   booking.status = 'redeemed';
   booking.redeemedAt = now.toISOString();
   return booking;
 }
 
-export function getUserWithBookings(store, userId) {
+export function getUserWithBookings(store, userId, now) {
+  expireStaleBookings(store, now);
   const user = findUser(store, userId);
   const bookings = [...store.bookings.values()]
     .filter((booking) => booking.userId === user.id)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return { ...user, bookings };
+}
+
+// A code nobody redeemed within 10 minutes means nobody visited, so the booking
+// lapses, the member gets the credit back and the spot frees up. This runs at
+// the start of every operation instead of on a timer: state is always current
+// when it's read, and tests can control time through the injected clock.
+function expireStaleBookings(store, now) {
+  for (const booking of store.bookings.values()) {
+    if (booking.status === 'booked' && now.getTime() >= Date.parse(booking.expiresAt)) {
+      booking.status = 'expired';
+      store.users.get(booking.userId).credits += 1;
+    }
+  }
 }
 
 function findUser(store, userId) {
@@ -72,7 +95,7 @@ function countBookingsOnDay(store, venueId, now) {
   const day = utcDay(now);
   let count = 0;
   for (const booking of store.bookings.values()) {
-    if (booking.venueId === venueId && utcDay(booking.createdAt) === day) count += 1;
+    if (booking.venueId === venueId && booking.status !== 'expired' && utcDay(booking.createdAt) === day) count += 1;
   }
   return count;
 }

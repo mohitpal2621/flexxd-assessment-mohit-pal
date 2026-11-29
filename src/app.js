@@ -38,7 +38,7 @@ export function createApp({ store = createStore(), clock = () => new Date(), log
   });
 
   app.get('/users/:id', (req, res) => {
-    res.json(getUserWithBookings(store, req.params.id));
+    res.json(getUserWithBookings(store, req.params.id, clock()));
   });
 
   app.use((req, res) => {
