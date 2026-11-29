@@ -1,4 +1,5 @@
 import express from 'express';
+import { createBooking, getUserWithBookings, redeemBooking } from './bookings.js';
 import { ApiError } from './errors.js';
 import { createStore } from './store.js';
 
@@ -7,6 +8,38 @@ import { createStore } from './store.js';
 export function createApp({ store = createStore(), clock = () => new Date(), logger = console } = {}) {
   const app = express();
   app.use(express.json());
+
+  // One JSON line per booking event, with where the request came from. This is
+  // the trail to follow when a venue or a member disputes a visit.
+  function audit(req, event, fields) {
+    logger.info(
+      JSON.stringify({ at: clock().toISOString(), event, ...fields, ip: req.ip, userAgent: req.get('user-agent') ?? null }),
+    );
+  }
+
+  app.post('/bookings', (req, res) => {
+    const userId = requireString(req.body, 'userId');
+    const venueId = requireString(req.body, 'venueId');
+    const booking = createBooking(store, { userId, venueId }, clock());
+    audit(req, 'booking.created', { bookingId: booking.id, userId, venueId });
+    res.status(201).json(booking);
+  });
+
+  app.post('/bookings/redeem', (req, res) => {
+    const code = requireString(req.body, 'code');
+    try {
+      const booking = redeemBooking(store, code, clock());
+      audit(req, 'booking.redeemed', { bookingId: booking.id, code: booking.code, venueId: booking.venueId });
+      res.json(booking);
+    } catch (err) {
+      if (err instanceof ApiError) audit(req, 'booking.redeem_rejected', { code, reason: err.code });
+      throw err;
+    }
+  });
+
+  app.get('/users/:id', (req, res) => {
+    res.json(getUserWithBookings(store, req.params.id));
+  });
 
   app.use((req, res) => {
     sendError(res, 404, 'ROUTE_NOT_FOUND', `${req.method} ${req.path} does not exist.`);
@@ -28,6 +61,17 @@ export function createApp({ store = createStore(), clock = () => new Date(), log
   });
 
   return app;
+}
+
+function requireString(body, field) {
+  if (body === null || typeof body !== 'object') {
+    throw new ApiError(400, 'VALIDATION_ERROR', 'Send a JSON body with Content-Type: application/json.');
+  }
+  const value = body[field];
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new ApiError(400, 'VALIDATION_ERROR', `"${field}" is required and must be a non-empty string.`);
+  }
+  return value.trim();
 }
 
 function sendError(res, status, code, message, details) {
