@@ -55,7 +55,7 @@ Every error has the same shape, `{ "error": { "code", "message", "details"? } }`
 
 | Status | `error.code` | When |
 | --- | --- | --- |
-| 400 | `VALIDATION_ERROR`, `INVALID_JSON` | A field is missing or empty, or the body isn't JSON. |
+| 400 | `VALIDATION_ERROR`, `INVALID_JSON` | A field is missing, empty, not a string or over 64 characters, or the body isn't JSON. |
 | 402 | `NO_CREDITS` | The user has no credits left. Nothing is taken. |
 | 404 | `USER_NOT_FOUND`, `VENUE_NOT_FOUND`, `CODE_NOT_FOUND` | Unknown user, venue or code. |
 | 409 | `VENUE_FULL` | The venue has reached today's capacity. Nothing is taken. |
@@ -107,11 +107,11 @@ A gym owner says a code was redeemed at 6pm but nobody walked in.
 2. Were there `booking.redeem_rejected` lines just before 6pm? A run of wrong codes from one address means someone was guessing.
 3. When was it booked? Codes last 10 minutes, so a 6pm redemption means a booking between 5:50 and 6:00. A booking and a redemption seconds apart from the same device points to the member redeeming their own code.
 
-**The gap.** Today anyone who has a code can redeem it, from anywhere, for any venue. The API never learns who is redeeming.
+**The gap.** Today anyone who has a code can redeem it, from anywhere, for any venue. The API never learns who is redeeming. And with no login, `GET /users/{id}` shows a member's live codes to anyone who asks, so nobody even has to guess one.
 
 **What I'd add so it can't happen again.**
 
-- Venues sign in (a staff login or an API key per venue), and redeem only accepts codes booked at the caller's venue. Every redemption is then tied to a venue and a staff member.
+- Venues sign in (a staff login or an API key per venue), and redeem only accepts codes booked at the caller's venue. Every redemption is then tied to a venue and a staff member. Members sign in too, and only they see their own codes.
 - The member proves they're there: the desk scans a QR code from the member's app, or the member confirms in the app while near the venue.
 - Rate-limit redemption attempts per device and lock out after repeated misses.
 - Keep the audit log in durable storage, let members dispute a visit, and hold the venue's payout for a disputed visit until it's resolved.

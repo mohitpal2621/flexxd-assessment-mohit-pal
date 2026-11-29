@@ -354,6 +354,11 @@ select {
   font-weight: 500;
 }
 
+.message[data-tone='success']:not(:empty) {
+  border-left-color: var(--green);
+  background: #e3f1e8;
+}
+
 .visits-empty {
   padding: 14px 0;
   border-top: 1px solid var(--line);

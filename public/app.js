@@ -25,12 +25,16 @@ const state = {
   memberId: null,
   member: null,
   newBookingId: null,
+  refreshTicket: 0,
   expiryRefreshPending: false,
+  expiryChecks: new Map(), // booking id -> how many times we've asked the server if it expired
 };
 
 const STATUS_LABELS = { booked: 'Booked', redeemed: 'Redeemed', expired: 'Expired' };
 const ENDING_SOON_SHARE = 0.2; // the last 2 of 10 minutes
+const MAX_EXPIRY_CHECKS = 5;
 const MAX_LOG_ENTRIES = 30;
+const OFFLINE_RETRY_MS = 3000;
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const clockFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
@@ -81,36 +85,53 @@ async function api(method, path, body, { log = true } = {}) {
   return result;
 }
 
-async function loadLists() {
+async function fetchLists() {
   const [users, venues] = await Promise.all([
     api('GET', '/users', null, { log: false }),
     api('GET', '/venues', null, { log: false }),
   ]);
-  if (users.ok) state.users = users.data;
-  if (venues.ok) state.venues = venues.data;
-  return users.ok && venues.ok;
+  return users.ok && venues.ok ? { users: users.data, venues: venues.data } : null;
 }
 
-async function loadMember() {
-  if (!state.memberId) return;
-  const { ok, data } = await api('GET', `/users/${encodeURIComponent(state.memberId)}`);
-  if (ok) state.member = data;
-}
+// Only the most recent refresh may write to state. Otherwise a slow response for
+// one member could land after the page has already switched to another.
+async function refresh({ log = true } = {}) {
+  const ticket = ++state.refreshTicket;
+  const memberId = state.memberId;
+  const [lists, member] = await Promise.all([
+    fetchLists(),
+    memberId ? api('GET', `/users/${encodeURIComponent(memberId)}`, null, { log }) : null,
+  ]);
+  if (ticket !== state.refreshTicket) return;
 
-async function refresh() {
-  await Promise.all([loadLists(), loadMember()]);
+  if (lists) {
+    state.users = lists.users;
+    state.venues = lists.venues;
+  }
+  if (member) {
+    state.member = member.ok ? member.data : null;
+    if (!member.ok) setMemberMessage(member.data.error.message);
+  }
   render();
 }
 
 // ---- Actions --------------------------------------------------------------
 
-async function book(venueId, button) {
+async function book(venue, button) {
   setMemberMessage('');
   button.disabled = true; // a double click must not spend two credits
-  const { ok, data } = await api('POST', '/bookings', { userId: state.memberId, venueId });
-  if (ok) state.newBookingId = data.id;
-  else setMemberMessage(data.error.message);
+  const { ok, data } = await api('POST', '/bookings', { userId: state.memberId, venueId: venue.id });
+  if (ok) {
+    state.newBookingId = data.id;
+    setMemberMessage(`Booked ${venue.name}. Code ${formatCode(data.code)}.`, 'success');
+  } else {
+    setMemberMessage(data.error.message);
+  }
   await refresh();
+  // Re-rendering replaced the button; put keyboard focus back where it was.
+  if (document.activeElement === document.body) {
+    els.venues.querySelector(`[data-venue-id="${CSS.escape(venue.id)}"]`)?.focus();
+  }
 }
 
 async function redeem(event) {
@@ -120,7 +141,10 @@ async function redeem(event) {
   const { ok, data } = await api('POST', '/bookings/redeem', { code: els.codeInput.value });
   button.disabled = false;
   renderDeskResult(ok, data);
-  if (ok) els.codeInput.value = '';
+  if (ok) {
+    els.codeInput.value = '';
+    setMemberMessage('');
+  }
   await refresh();
 }
 
@@ -129,8 +153,9 @@ function showAtDesk(code) {
   els.codeInput.focus();
 }
 
-function setMemberMessage(text) {
+function setMemberMessage(text, tone = 'error') {
   els.memberMessage.textContent = text;
+  els.memberMessage.dataset.tone = tone;
 }
 
 // ---- Rendering ------------------------------------------------------------
@@ -143,10 +168,14 @@ function render() {
   renderVisits();
 }
 
+// Rebuild the options only when the list changes, so a refresh doesn't close an open dropdown.
 function renderMemberPicker() {
-  els.memberSelect.replaceChildren(
-    ...state.users.map((user) => h('option', { value: user.id, selected: user.id === state.memberId }, user.name)),
-  );
+  const key = state.users.map((user) => `${user.id}:${user.name}`).join('|');
+  if (els.memberSelect.dataset.key !== key) {
+    els.memberSelect.replaceChildren(...state.users.map((user) => h('option', { value: user.id }, user.name)));
+    els.memberSelect.dataset.key = key;
+  }
+  els.memberSelect.value = state.memberId ?? '';
 }
 
 function renderCredits() {
@@ -162,7 +191,8 @@ function renderPass() {
   pass.className = 'pass';
   if (!booking) {
     pass.classList.add('is-empty');
-    pass.replaceChildren(h('p', {}, 'No pass yet. Book a visit below to get a code.'));
+    const text = state.member ? 'No pass yet. Book a visit below to get a code.' : "The member's pass will show here.";
+    pass.replaceChildren(h('p', {}, text));
     return;
   }
 
@@ -208,10 +238,13 @@ function updateCountdown() {
   if (label) label.textContent = left > 0 ? `${formatDuration(left)} left` : 'Expired';
   els.pass.classList.toggle('is-ending', left > 0 && left <= total * ENDING_SOON_SHARE);
 
-  // The server decides when a booking has expired; ask it again until it agrees.
-  if (left === 0 && !state.expiryRefreshPending) {
+  // The server decides when a booking has expired. Ask it quietly, a few times at
+  // most, in case this browser's clock runs slightly ahead of the server's.
+  const checks = state.expiryChecks.get(booking.id) ?? 0;
+  if (left === 0 && !state.expiryRefreshPending && checks < MAX_EXPIRY_CHECKS) {
+    state.expiryChecks.set(booking.id, checks + 1);
     state.expiryRefreshPending = true;
-    refresh().finally(() => {
+    refresh({ log: false }).finally(() => {
       setTimeout(() => {
         state.expiryRefreshPending = false;
       }, 1500);
@@ -240,8 +273,9 @@ function renderVenues() {
           {
             type: 'button',
             class: 'button',
+            'data-venue-id': venue.id,
             'aria-label': `Book ${venue.name} for 1 credit`,
-            onclick: (event) => book(venue.id, event.currentTarget),
+            onclick: (event) => book(venue, event.currentTarget),
           },
           'Book for 1 credit',
         ),
@@ -251,7 +285,11 @@ function renderVenues() {
 }
 
 function renderVisits() {
-  const bookings = state.member?.bookings ?? [];
+  if (!state.member) {
+    els.visits.replaceChildren();
+    return;
+  }
+  const { bookings } = state.member;
   if (bookings.length === 0) {
     els.visits.replaceChildren(h('li', { class: 'visits-empty' }, 'No visits booked yet.'));
     return;
@@ -335,7 +373,9 @@ function addLogEntry({ method, path, body, status, data }) {
 
 els.memberSelect.addEventListener('change', () => {
   state.memberId = els.memberSelect.value;
+  state.member = null; // never show the previous member's credits under the new name
   setMemberMessage('');
+  render();
   refresh();
 });
 
@@ -343,14 +383,17 @@ els.redeemForm.addEventListener('submit', redeem);
 setInterval(updateCountdown, 1000);
 
 async function start() {
-  const loaded = await loadLists();
-  if (!loaded) {
-    setMemberMessage("Can't reach the booking service. Check that the server is running.");
+  const lists = await fetchLists();
+  if (!lists) {
+    setMemberMessage("Can't reach the booking service. Start it with npm start; this page keeps trying.");
+    setTimeout(start, OFFLINE_RETRY_MS);
     return;
   }
+  setMemberMessage('');
+  state.users = lists.users;
+  state.venues = lists.venues;
   state.memberId = state.users[0]?.id ?? null;
-  await loadMember();
-  render();
+  await refresh();
 }
 
 start();
