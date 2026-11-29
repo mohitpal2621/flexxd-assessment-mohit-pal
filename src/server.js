@@ -11,4 +11,5 @@ if (!Number.isFinite(ttlSeconds) || ttlSeconds <= 0) {
 createApp({ codeTtlMs: ttlSeconds * 1000 }).listen(port, (err) => {
   if (err) throw err;
   console.log(`Booking service running on http://localhost:${port} (codes last ${ttlSeconds} seconds)`);
+  console.log(`Try it: GET http://localhost:${port}/users/u1`);
 });

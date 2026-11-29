@@ -1,6 +1,6 @@
 # Pay-per-visit booking service
 
-Flexxd technical assessment. Members have visit credits. They spend one to book a visit at a venue and get a redemption code, and the venue's front desk redeems the code when they walk in. Node.js and Express with an in-memory store, plus a small demo page.
+Flexxd technical assessment. Members have visit credits. They spend one to book a visit at a venue and get a redemption code, and the venue's front desk redeems the code when they walk in. Node.js and Express with an in-memory store.
 
 ## Run it
 
@@ -8,7 +8,7 @@ Needs Node 20.12 or newer.
 
 ```bash
 npm install
-npm start       # API and demo page on http://localhost:3000
+npm start       # API on http://localhost:3000
 npm test        # API tests, Node's built-in test runner
 npm run demo    # scripted run through every endpoint; starts its own server
 ```
@@ -31,7 +31,6 @@ Written before any code, in [ASSUMPTIONS.md](ASSUMPTIONS.md). In short: one book
 | `POST` | `/bookings` | `{ "userId", "venueId" }` | `201` and the booking. Takes one credit. |
 | `POST` | `/bookings/redeem` | `{ "code" }` | `200` and the booking, now `redeemed`. |
 | `GET` | `/users/:id` | | The user with current credits and all their bookings, newest first. |
-| `GET` | `/users`, `/venues` | | Lists for the demo page. Venues include `bookedToday` and `spotsLeftToday`. |
 
 A booking looks like this:
 
@@ -134,7 +133,6 @@ src/
   store.js      in-memory data and seed users and venues
   errors.js     ApiError
   server.js     starts the server
-public/         demo page: plain HTML, CSS and JavaScript, no build step
 scripts/demo.js scripted run through the API
 test/           API tests
 ```

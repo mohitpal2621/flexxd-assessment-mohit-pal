@@ -70,19 +70,6 @@ export function getUserWithBookings(store, userId, now) {
   return { ...user, bookings };
 }
 
-export function listUsers(store, now) {
-  expireStaleBookings(store, now);
-  return [...store.users.values()];
-}
-
-export function listVenues(store, now) {
-  expireStaleBookings(store, now);
-  return [...store.venues.values()].map((venue) => {
-    const bookedToday = countBookingsOnDay(store, venue.id, now);
-    return { ...venue, bookedToday, spotsLeftToday: Math.max(venue.dailyCapacity - bookedToday, 0) };
-  });
-}
-
 // A code nobody redeemed within 10 minutes means nobody visited, so the booking
 // lapses, the member gets the credit back and the spot frees up. This runs at
 // the start of every operation instead of on a timer: state is always current
