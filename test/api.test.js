@@ -8,8 +8,12 @@ const SEED = {
   users: [
     { id: 'u1', name: 'Priya', credits: 2 },
     { id: 'u2', name: 'Arjun', credits: 0 },
+    { id: 'u3', name: 'Sam', credits: 1 },
   ],
-  venues: [{ id: 'v1', name: 'Northside', pricePerVisitCents: 1500, dailyCapacity: 1 }],
+  venues: [
+    { id: 'v1', name: 'Northside', pricePerVisitCents: 1500, dailyCapacity: 1 },
+    { id: 'v2', name: 'Lotus', pricePerVisitCents: 1200, dailyCapacity: 2 },
+  ],
 };
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
@@ -117,6 +121,40 @@ describe('POST /bookings', () => {
     const nextDay = await api.post('/bookings', { userId: 'u1', venueId: 'v1' });
     assert.equal(nextDay.status, 201);
   });
+
+  test('fills a venue to exactly its daily capacity', async (t) => {
+    const api = await startApp(t);
+
+    const first = await api.post('/bookings', { userId: 'u1', venueId: 'v2' });
+    const second = await api.post('/bookings', { userId: 'u1', venueId: 'v2' });
+    const third = await api.post('/bookings', { userId: 'u3', venueId: 'v2' });
+
+    assert.deepEqual([first.status, second.status, third.status], [201, 201, 409]);
+    assert.equal((await api.get('/users/u3')).body.credits, 1);
+  });
+
+  test('lets only one of two simultaneous requests spend the last credit', async (t) => {
+    const api = await startApp(t);
+
+    const results = await Promise.all([
+      api.post('/bookings', { userId: 'u3', venueId: 'v2' }),
+      api.post('/bookings', { userId: 'u3', venueId: 'v2' }),
+    ]);
+
+    assert.deepEqual(results.map(({ status }) => status).sort(), [201, 402]);
+    assert.equal((await api.get('/users/u3')).body.credits, 0);
+  });
+
+  test('returns 400 for ids that are not strings or are too long', async (t) => {
+    const api = await startApp(t);
+
+    const numberId = await api.post('/bookings', { userId: 1, venueId: 'v1' });
+    const longId = await api.post('/bookings', { userId: 'u1', venueId: 'v'.repeat(65) });
+
+    assert.equal(numberId.status, 400);
+    assert.equal(longId.status, 400);
+    assert.equal((await api.get('/users/u1')).body.credits, 2);
+  });
 });
 
 describe('POST /bookings/redeem', () => {
@@ -154,6 +192,17 @@ describe('POST /bookings/redeem', () => {
     assert.equal(body.error.code, 'CODE_NOT_FOUND');
   });
 
+  test('returns 400 when the code is missing or too long', async (t) => {
+    const api = await startApp(t);
+
+    const missing = await api.post('/bookings/redeem', {});
+    const tooLong = await api.post('/bookings/redeem', { code: 'A'.repeat(65) });
+
+    assert.equal(missing.status, 400);
+    assert.equal(tooLong.status, 400);
+    assert.equal(tooLong.body.error.code, 'VALIDATION_ERROR');
+  });
+
   test('still accepts a code one millisecond before it expires', async (t) => {
     const api = await startApp(t);
     const { body: booking } = await api.post('/bookings', { userId: 'u1', venueId: 'v1' });
@@ -176,6 +225,18 @@ describe('POST /bookings/redeem', () => {
     const { body: user } = await api.get('/users/u1');
     assert.equal(user.credits, 2);
     assert.equal(user.bookings[0].status, 'expired');
+  });
+
+  test('refunds an expired booking exactly once', async (t) => {
+    const api = await startApp(t);
+    const { body: booking } = await api.post('/bookings', { userId: 'u1', venueId: 'v1' });
+
+    api.advanceClock(CODE_TTL_MS);
+    await api.get('/users/u1');
+    await api.post('/bookings/redeem', { code: booking.code });
+    api.advanceClock(CODE_TTL_MS);
+
+    assert.equal((await api.get('/users/u1')).body.credits, 2);
   });
 
   test('an expired booking frees its spot at the venue', async (t) => {
@@ -215,6 +276,29 @@ describe('GET /users/:id', () => {
 
     assert.equal(status, 404);
     assert.equal(body.error.code, 'USER_NOT_FOUND');
+  });
+
+  test('does not treat object internals as user ids', async (t) => {
+    const api = await startApp(t);
+
+    const proto = await api.get('/users/__proto__');
+    const constructor = await api.get('/users/constructor');
+
+    assert.equal(proto.status, 404);
+    assert.equal(constructor.status, 404);
+  });
+
+  test('lists bookings newest first, even within the same millisecond', async (t) => {
+    const api = await startApp(t);
+    await api.post('/bookings', { userId: 'u1', venueId: 'v1' });
+    await api.post('/bookings', { userId: 'u1', venueId: 'v2' });
+
+    const { body: user } = await api.get('/users/u1');
+
+    assert.deepEqual(
+      user.bookings.map(({ venueId }) => venueId),
+      ['v2', 'v1'],
+    );
   });
 });
 

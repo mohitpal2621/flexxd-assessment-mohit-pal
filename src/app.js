@@ -85,6 +85,9 @@ export function createApp({
   return app;
 }
 
+// Ids and codes are short. The cap keeps a 100 KB "code" out of error messages and the audit log.
+const MAX_FIELD_LENGTH = 64;
+
 function requireString(body, field) {
   if (body === null || typeof body !== 'object') {
     throw new ApiError(400, 'VALIDATION_ERROR', 'Send a JSON body with Content-Type: application/json.');
@@ -92,6 +95,9 @@ function requireString(body, field) {
   const value = body[field];
   if (typeof value !== 'string' || value.trim() === '') {
     throw new ApiError(400, 'VALIDATION_ERROR', `"${field}" is required and must be a non-empty string.`);
+  }
+  if (value.length > MAX_FIELD_LENGTH) {
+    throw new ApiError(400, 'VALIDATION_ERROR', `"${field}" must be at most ${MAX_FIELD_LENGTH} characters.`);
   }
   return value.trim();
 }

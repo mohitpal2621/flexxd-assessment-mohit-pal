@@ -64,9 +64,9 @@ export function redeemBooking(store, rawCode, now) {
 export function getUserWithBookings(store, userId, now) {
   expireStaleBookings(store, now);
   const user = findUser(store, userId);
-  const bookings = [...store.bookings.values()]
-    .filter((booking) => booking.userId === user.id)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  // A Map keeps insertion order, which is creation order, so reversing gives newest
+  // first even when two bookings share a millisecond.
+  const bookings = [...store.bookings.values()].filter((booking) => booking.userId === user.id).reverse();
   return { ...user, bookings };
 }
 
